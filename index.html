@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Кошачий Бунт — анимация приза</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;background:#111;overflow:hidden;}
+  body{display:flex;align-items:center;justify-content:center;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;}
+
+  #viewport{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;}
+  #stage{
+    position:relative;width:375px;height:812px;transform-origin:center center;
+    background:url("%D1%84%D0%BE%D0%BD.png") center/cover no-repeat; /* фон.png */
+    overflow:hidden;border-radius:2px;box-shadow:0 20px 60px rgba(0,0,0,.5);
+  }
+
+  /* ---------- подарки: размеры строго как в ресурсах ----------
+     верх.png 84x43 · низ.png 69x48 · приз.png 72x72 (без масштабирования) */
+  #grid{position:absolute;inset:0;}
+  .box{
+    position:absolute;width:90px;height:128px;
+    transform:translate(-50%,-50%);overflow:hidden;   /* коробка «прячет» приз внутри */
+    will-change:transform,left,top;
+  }
+  .box.pickable{cursor:pointer;}
+  .box.pickable:hover .bow{filter:brightness(1.08);}
+  /* РАЗМЕРЫ СТРОГО КАК В РЕСУРСАХ — без масштабирования.
+     верх.png 84x43 (шире) · низ.png 69x48 (у́же) · приз.png 72x72 */
+  .box .body{position:absolute;left:50%;bottom:0;transform:translateX(-50%);
+             width:69px;height:48px;z-index:2;
+             background:url("%D0%BD%D0%B8%D0%B7.png") no-repeat;}          /* низ.png */
+  .box .bow{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);
+            width:84px;height:43px;z-index:3;
+            background:url("%D0%B2%D0%B5%D1%80%D1%85.png") no-repeat;}      /* верх.png — крышка шире низа */
+  .box .card{position:absolute;left:calc(50% + 2px);bottom:-4px;
+             transform:translateX(-50%);transform-origin:center bottom;
+             width:72px;height:72px;z-index:4;
+             background:url("%D0%BF%D1%80%D0%B8%D0%B7.png") no-repeat;}     /* приз.png */
+
+  /* ---------- кнопки (нативные размеры) ---------- */
+  .btn{position:absolute;left:50%;transform:translateX(-50%);cursor:pointer;transition:transform .08s ease,opacity .2s;
+       background-position:center;background-size:contain;background-repeat:no-repeat;}
+  .btn:active{transform:translateX(-50%) scale(.96);}
+  .btn.disabled{opacity:.5;pointer-events:none;}
+  #btnGet{width:326px;height:66px;top:616px;
+          background-image:url("%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B8%D1%82%D1%8C%20%D0%BF%D1%80%D0%B8%D0%B7.png");}
+  #btnAvail{width:326px;height:66px;top:694px;
+            background-image:url("%D0%B4%D0%BE%D1%81%D1%82%D1%83%D0%BF%D0%BD%D1%8B%D0%B5%20%D0%BF%D1%80%D0%B8%D0%B7%D1%8B.png");}
+
+  #hint{position:absolute;left:0;right:0;top:576px;text-align:center;color:#eaf6ff;opacity:0;
+        font-weight:800;letter-spacing:2px;font-size:17px;text-transform:uppercase;
+        text-shadow:0 1px 3px rgba(0,60,90,.6);transition:opacity .25s;pointer-events:none;}
+  #hint.show{opacity:1;}
+
+  /* ---------- попап ---------- */
+  #dim{position:absolute;inset:0;background:rgba(20,40,60,.45);opacity:0;pointer-events:none;}
+  #dim.show{opacity:1;pointer-events:auto;}
+  #popup{position:absolute;left:50%;top:46%;width:300px;height:563px;   /* 203x381, пропорции сохранены */
+         transform:translate(-50%,-50%) scale(.2);opacity:0;pointer-events:none;will-change:transform,opacity;}
+  #popup.show{pointer-events:auto;}
+  #popup .art{position:absolute;inset:0;
+    background:url("%D0%BF%D0%BE%D0%BF%D0%B0%D0%BF.png") center/100% 100% no-repeat;}
+  #popup .continue{position:absolute;left:50%;top:84%;transform:translateX(-50%);
+    width:80.3%;aspect-ratio:163/37;cursor:pointer;
+    background:url("%D0%BF%D1%80%D0%BE%D0%B4%D0%BE%D0%BB%D0%B6%D0%B8%D1%82%D1%8C.png") center/contain no-repeat;
+    transition:transform .08s ease;}
+  #popup .continue:active{transform:translateX(-50%) scale(.96);}
+  #popup .close{position:absolute;left:79%;top:31%;width:15%;height:9%;cursor:pointer;border-radius:50%;}
+  #popup.pop .art{animation:catPop .5s cubic-bezier(.34,1.56,.64,1);}
+  @keyframes catPop{0%{transform:translateY(14px) scale(.96);}60%{transform:translateY(-4px) scale(1.02);}100%{transform:translateY(0) scale(1);}}
+</style>
+</head>
+<body>
+  <div id="viewport">
+    <div id="stage">
+      <div id="grid"></div>
+      <div id="hint">Выбери карту</div>
+
+      <div class="btn" id="btnGet"></div>
+      <div class="btn" id="btnAvail"></div>
+
+      <div id="dim"></div>
+      <div id="popup">
+        <div class="art"></div>
+        <div class="close" id="popClose" title="Закрыть"></div>
+        <div class="continue" id="popContinue" title="Продолжить"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const STAGE_W=375, STAGE_H=812;
+function fit(){const s=Math.min(innerWidth/STAGE_W, innerHeight/STAGE_H);
+  document.getElementById('stage').style.transform=`scale(${s})`;}
+addEventListener('resize',fit); fit();
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---- сетка 3x3 ---- */
+const grid=document.getElementById('grid');
+const COLS=[93,187,281], ROWS=[217,340,463];
+const HOME=[];
+for(let r=0;r<3;r++)for(let c=0;c<3;c++)HOME.push([COLS[c],ROWS[r]]);
+const CARD_BASE='translateX(-50%)';
+
+const boxes=[];
+HOME.forEach(([x,y])=>{
+  const b=document.createElement('div');
+  b.className='box';
+  b.style.left=x+'px'; b.style.top=y+'px';
+  b.innerHTML='<div class="body"></div><div class="card"></div><div class="bow"></div>';
+  grid.appendChild(b);
+  boxes.push(b);
+});
+let cells=HOME.map(c=>[c[0],c[1]]);
+
+const btnGet=document.getElementById('btnGet');
+const hint=document.getElementById('hint');
+const dim=document.getElementById('dim');
+const popup=document.getElementById('popup');
+let state='idle';
+
+/* ============================================================
+   1) АНИМАЦИЯ КОРОБКИ (как в примере):
+      a) поднимается крышка (верх)
+      b) приз поднимается до верхнего края «низа» коробки
+      c) приз опускается, но уже ПОД слоем «низа» (низ перекрывает приз)
+      d) опускается крышка (верх)
+   ============================================================ */
+async function hideOne(b,delay){
+  const card=b.querySelector('.card');
+  const bow =b.querySelector('.bow');
+  if(delay) await wait(delay);
+
+  // a) крышка вверх
+  bow.animate(
+    [{transform:'translateX(-50%) translateY(0)'},
+     {transform:'translateX(-50%) translateY(-14px)'}],
+    {duration:190, easing:'ease-out', fill:'forwards'});
+
+  // b) приз поднимается до верхнего края «низа»
+  await card.animate(
+    [{transform:CARD_BASE+' translateY(0)'},
+     {transform:CARD_BASE+' translateY(-52px)'}],
+    {duration:320, delay:110, easing:'cubic-bezier(.2,.7,.3,1)', fill:'forwards'}).finished;
+
+  // приз уходит ПОД слой «низа» коробки (переключаем z ровно на пике — без «прыжка»)
+  card.style.zIndex='1';
+
+  // c) приз опускается внутрь — «низ» его перекрывает
+  await card.animate(
+    [{transform:CARD_BASE+' translateY(-52px)'},
+     {transform:CARD_BASE+' translateY(24px)'}],
+    {duration:360, easing:'cubic-bezier(.5,.05,.7,1)', fill:'forwards'}).finished;
+
+  // d) крышка закрывается
+  bow.animate(
+    [{transform:'translateX(-50%) translateY(-14px)'},
+     {transform:'translateX(-50%) translateY(0)'}],
+    {duration:210, easing:'cubic-bezier(.34,1.4,.6,1)', fill:'forwards'});
+}
+function hideCards(){
+  return Promise.all(boxes.map((b,i)=>hideOne(b,i*45)));
+}
+
+/* ---- 2) перемешивание: коробки меняются местами (3 раунда) ---- */
+function pairs(){
+  const idx=[...Array(boxes.length).keys()];
+  for(let i=idx.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[idx[i],idx[j]]=[idx[j],idx[i]];}
+  const p=[]; for(let i=0;i+1<idx.length;i+=2)p.push([idx[i],idx[i+1]]);
+  return p;
+}
+function swapRound(){
+  const ps=pairs(), anims=[];
+  ps.forEach(([a,bx],k)=>{
+    const A=cells[a], B=cells[bx];
+    const dxA=B[0]-A[0], dyA=B[1]-A[1];
+    const upFirst=k%2===0;
+    boxes[a].style.zIndex = upFirst?20:10;
+    boxes[bx].style.zIndex= upFirst?10:20;
+    const arcA=upFirst?-46:46, arcB=upFirst?46:-46;
+    const aa=boxes[a].animate([
+      {transform:'translate(-50%,-50%) translate(0,0) scale(1)'},
+      {transform:`translate(-50%,-50%) translate(${dxA/2}px,${dyA/2+arcA}px) scale(${upFirst?1.06:.94})`,offset:.5},
+      {transform:`translate(-50%,-50%) translate(${dxA}px,${dyA}px) scale(1)`}
+    ],{duration:560, easing:'cubic-bezier(.45,.05,.55,.95)', fill:'forwards'});
+    const ab=boxes[bx].animate([
+      {transform:'translate(-50%,-50%) translate(0,0) scale(1)'},
+      {transform:`translate(-50%,-50%) translate(${-dxA/2}px,${-dyA/2+arcB}px) scale(${upFirst?.94:1.06})`,offset:.5},
+      {transform:`translate(-50%,-50%) translate(${-dxA}px,${-dyA}px) scale(1)`}
+    ],{duration:560, easing:'cubic-bezier(.45,.05,.55,.95)', fill:'forwards'});
+    anims.push(aa.finished, ab.finished);
+    aa.finished.then(()=>{boxes[a].getAnimations().forEach(x=>x.cancel());
+      boxes[a].style.left=B[0]+'px';boxes[a].style.top=B[1]+'px';
+      boxes[a].style.transform='translate(-50%,-50%)';boxes[a].style.zIndex='';});
+    ab.finished.then(()=>{boxes[bx].getAnimations().forEach(x=>x.cancel());
+      boxes[bx].style.left=A[0]+'px';boxes[bx].style.top=A[1]+'px';
+      boxes[bx].style.transform='translate(-50%,-50%)';boxes[bx].style.zIndex='';});
+    [cells[a],cells[bx]]=[[B[0],B[1]],[A[0],A[1]]];
+  });
+  return Promise.all(anims);
+}
+async function shuffle(times){for(let i=0;i<times;i++){await swapRound();}}
+
+/* ---- поток «Получить приз» ---- */
+async function getPrize(){
+  if(state!=='idle') return;
+  state='busy'; btnGet.classList.add('disabled');
+  await hideCards();
+  await shuffle(3);
+  state='choose';
+  boxes.forEach(b=>b.classList.add('pickable'));
+  hint.classList.add('show');
+}
+
+/* ---- выбор коробки -> попап ---- */
+function pickBox(b){
+  if(state!=='choose') return;
+  state='popup';
+  hint.classList.remove('show');
+  boxes.forEach(x=>x.classList.remove('pickable'));
+  b.animate([
+    {transform:'translate(-50%,-50%) scale(1)'},
+    {transform:'translate(-50%,-50%) scale(1.15)',offset:.5},
+    {transform:'translate(-50%,-50%) scale(1)'}
+  ],{duration:260, easing:'ease-out'});
+  setTimeout(openPopup,160);
+}
+function openPopup(){
+  dim.classList.add('show');
+  popup.classList.add('show','pop');
+  popup.animate([
+    {transform:'translate(-50%,-50%) scale(.2)', opacity:0},
+    {transform:'translate(-50%,-50%) scale(1.08)', opacity:1, offset:.7},
+    {transform:'translate(-50%,-50%) scale(1)', opacity:1}
+  ],{duration:480, easing:'cubic-bezier(.34,1.56,.64,1)', fill:'forwards'})
+   .finished.then(()=>popup.classList.remove('pop'));
+}
+
+/* ---- «Продолжить»/крестик -> возврат ---- */
+async function closePopup(){
+  if(state!=='popup') return;
+  state='busy';
+  await popup.animate([
+    {transform:'translate(-50%,-50%) scale(1)', opacity:1},
+    {transform:'translate(-50%,-50%) scale(.2)', opacity:0}
+  ],{duration:300, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards'}).finished;
+  popup.classList.remove('show');
+  popup.style.transform='translate(-50%,-50%) scale(.2)';
+  dim.classList.remove('show');
+  resetGrid();
+  btnGet.classList.remove('disabled');
+  state='idle';
+}
+
+/* ---- сброс сетки в исходное состояние ---- */
+function resetGrid(){
+  cells=HOME.map(c=>[c[0],c[1]]);
+  boxes.forEach((b,i)=>{
+    b.getAnimations().forEach(a=>a.cancel());
+    const card=b.querySelector('.card'), bow=b.querySelector('.bow');
+    card.getAnimations().forEach(a=>a.cancel());
+    bow.getAnimations().forEach(a=>a.cancel());
+    card.style.zIndex='';
+    b.style.left=HOME[i][0]+'px'; b.style.top=HOME[i][1]+'px';
+    b.style.transform='translate(-50%,-50%)'; b.style.zIndex='';
+    b.classList.remove('pickable');
+  });
+}
+
+btnGet.addEventListener('click',getPrize);
+boxes.forEach(b=>b.addEventListener('click',()=>pickBox(b)));
+document.getElementById('popContinue').addEventListener('click',closePopup);
+document.getElementById('popClose').addEventListener('click',closePopup);
+</script>
+</body>
+</html>
